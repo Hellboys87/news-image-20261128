@@ -9,7 +9,7 @@
 // Local check:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,14 +20,31 @@ const source = join(here, 'entry.png');
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const target = join(outDir, 'entry.png');
 
+// Validate the source image BEFORE copying so a missing or invalid
+// entry.png fails fast instead of producing a bad output.
+if (!existsSync(source)) {
+  console.error(`main.ts: source image missing: ${source}`);
+  process.exit(1);
+}
+const sourceProblems = checkPicture(source);
+for (const p of sourceProblems) console.error(`main.ts: ${p}`);
+if (sourceProblems.length > 0) process.exit(1);
+
 mkdirSync(outDir, { recursive: true });
 copyFileSync(source, target);
 
-// Sanity-check what we just copied against the gate's limits and say
-// so on stderr when something is off; the copy above already happened.
+// Verify the copy is byte-for-byte identical to the source and still
+// passes the gate limits; report the byte count on success.
+const sourceBytes = readFileSync(source);
+const copiedBytes = readFileSync(target);
+if (!sourceBytes.equals(copiedBytes)) {
+  console.error('main.ts: copied entry.png differs from the source image');
+  process.exit(1);
+}
 const problems = checkPicture(target);
 for (const p of problems) console.error(`main.ts: ${p}`);
-if (problems.length === 0) console.error(`main.ts: copied entry.png OK`);
+if (problems.length > 0) process.exit(1);
+console.error(`main.ts: copied entry.png OK (${sourceBytes.length.toLocaleString('en-US')} bytes, byte-identical)`);
 
 // ---- picture checks (own implementation) ----
 
